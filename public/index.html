@@ -1,0 +1,1132 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>3D Voxel Sandbox Online</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; touch-action: none; }
+    body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #87ceeb; font-family: system-ui, sans-serif; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    #crosshair {
+      position: fixed; top: 50%; left: 50%; width: 18px; height: 18px;
+      transform: translate(-50%, -50%); pointer-events: none; z-index: 15;
+    }
+    #crosshair::before, #crosshair::after { content: ""; position: absolute; background: rgba(255,255,255,0.9); box-shadow: 0 0 2px #000; }
+    #crosshair::before { top: 8px; left: 0; width: 18px; height: 2px; }
+    #crosshair::after { top: 0; left: 8px; width: 2px; height: 18px; }
+
+    #top-ui {
+      position: fixed; top: 10px; left: 10px; right: 10px;
+      display: flex; flex-direction: column; gap: 8px; z-index: 20; pointer-events: none;
+    }
+    .top-row { display: flex; justify-content: space-between; align-items: center; }
+    .hud-btn {
+      pointer-events: auto; background: rgba(20, 20, 20, 0.78); color: #fff;
+      border: 2px solid rgba(255,255,255,0.4); border-radius: 8px;
+      padding: 8px 12px; font-size: 13px; font-weight: bold; cursor: pointer;
+    }
+    .hud-btn:active { background: rgba(255,255,255,0.3); }
+
+    #hotbar {
+      pointer-events: auto; display: flex; gap: 5px; overflow-x: auto; max-width: 100%;
+      background: rgba(0, 0, 0, 0.65); padding: 5px; border-radius: 10px; align-self: center;
+    }
+    .slot {
+      min-width: 44px; height: 44px; border-radius: 6px; border: 2px solid #555;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      color: #fff; font-size: 9px; font-weight: bold; text-align: center; cursor: pointer;
+      text-shadow: 1px 1px 1px #000; background-size: cover; image-rendering: pixelated;
+    }
+    .slot.active { border-color: #ffeb3b; transform: scale(1.07); }
+
+    #joystick-zone {
+      position: fixed; bottom: 22px; left: 22px; width: 115px; height: 115px;
+      border-radius: 50%; background: rgba(255,255,255,0.2);
+      border: 2px solid rgba(255,255,255,0.45); z-index: 20;
+    }
+    #joystick-knob {
+      position: absolute; top: 32px; left: 32px; width: 48px; height: 48px;
+      border-radius: 50%; background: rgba(255,255,255,0.8); pointer-events: none;
+    }
+
+    #action-pad {
+      position: fixed; bottom: 22px; right: 16px;
+      display: grid; grid-template-columns: repeat(2, 68px); gap: 8px; z-index: 20;
+    }
+    .act-btn {
+      height: 48px; border-radius: 10px; border: 2px solid rgba(255,255,255,0.5);
+      background: rgba(25, 25, 25, 0.78); color: #fff; font-weight: bold; font-size: 12px; cursor: pointer;
+    }
+    .act-btn:active { background: rgba(255, 140, 180, 0.7); }
+    #pet-btn { background: rgba(215, 65, 120, 0.88); border-color: #ffb6c1; }
+    #fly-down-btn { display: none; background: rgba(30, 110, 180, 0.85); }
+
+    #chat-box {
+      position: fixed; left: 12px; bottom: 148px; width: 230px; max-height: 110px;
+      overflow-y: auto; color: #fff; font-size: 12px; text-shadow: 1px 1px 2px #000;
+      pointer-events: none; z-index: 20;
+    }
+
+    .modal {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.84);
+      z-index: 50; align-items: center; justify-content: center; padding: 16px; color: #fff;
+    }
+    .modal.open { display: flex; }
+    .modal-box {
+      background: #222; border: 2px solid #555; border-radius: 12px;
+      padding: 16px; width: 100%; max-width: 400px; max-height: 90vh; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 10px; touch-action: auto;
+    }
+    .modal-box * { touch-action: auto; user-select: text; -webkit-user-select: text; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .pick-btn {
+      padding: 8px 4px; border-radius: 6px; border: 1px solid #777; color: #fff;
+      font-weight: bold; font-size: 11px; cursor: pointer; text-shadow: 1px 1px 2px #000;
+    }
+  </style>
+</head>
+<body>
+  <div id="crosshair"></div>
+
+  <div id="top-ui">
+    <div class="top-row">
+      <div style="display:flex; gap:6px; align-items:center;">
+        <span class="hud-btn" id="biome-label" style="pointer-events:none;">Plains</span>
+        <button class="hud-btn" id="sound-btn">🔊</button>
+        <button class="hud-btn" id="chat-open-btn">💬</button>
+      </div>
+      <div style="display:flex; gap:6px;">
+        <button class="hud-btn" id="expand-btn">⛶</button>
+        <button class="hud-btn" id="pause-btn">Pause</button>
+      </div>
+    </div>
+    <div id="hotbar"></div>
+  </div>
+
+  <div id="chat-box"></div>
+  <div id="joystick-zone"><div id="joystick-knob"></div></div>
+
+  <div id="action-pad">
+    <button class="act-btn" id="jump-btn">Jump</button>
+    <button class="act-btn" id="fly-down-btn">Down [C]</button>
+    <button class="act-btn" id="grab-btn">Grab [E]</button>
+    <button class="act-btn" id="turn-btn">Turn [R]</button>
+    <button class="act-btn" id="pet-btn">"pet"</button>
+    <button class="act-btn" id="break-btn">Break [Z]</button>
+    <button class="act-btn" id="place-btn">Place [X]</button>
+  </div>
+
+  <!-- Окно подключения -->
+  <div class="modal open" id="connect-modal">
+    <div class="modal-box">
+      <h3 style="margin:0; text-align:center;">Онлайн-вход</h3>
+      <input type="text" id="nick-input" maxlength="16" placeholder="Введите ваш ник" style="padding:10px; font-size:15px; border-radius:6px; border:1px solid #666;" />
+      <input type="text" id="server-url-input" style="padding:8px; font-size:13px; border-radius:6px; border:1px solid #666;" />
+      <button class="hud-btn" style="background:#2e7d32; font-size:15px;" id="connect-btn">Войти в онлайн</button>
+      <button class="hud-btn" id="offline-btn">Играть одному (оффлайн)</button>
+    </div>
+  </div>
+
+  <!-- Окно ввода сообщения в чат -->
+  <div class="modal" id="chat-modal">
+    <div class="modal-box">
+      <h4 style="margin:0;">Сообщение в чат</h4>
+      <input type="text" id="chat-input" maxlength="100" placeholder="Напишите сообщение..." style="padding:8px; font-size:14px;" />
+      <div style="display:flex; gap:6px;">
+        <button class="hud-btn" style="flex:1; background:#2e7d32;" id="chat-send-btn">Отправить</button>
+        <button class="hud-btn" id="chat-cancel-btn">Отмена</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Меню паузы -->
+  <div class="modal" id="pause-menu">
+    <div class="modal-box">
+      <h3 style="margin:0; text-align:center;">Меню паузы</h3>
+      <div>
+        <div style="font-size:12px; margin-bottom:4px;">Выбор блока / предмета:</div>
+        <div class="grid-3" id="menu-blocks"></div>
+      </div>
+      <label style="font-size:12px;">
+        Время суток:
+        <input type="range" id="time-slider" min="0" max="100" value="25" style="width:100%;" />
+      </label>
+      <div class="grid-3">
+        <button class="hud-btn" id="creative-btn">Креатив: ВЫКЛ</button>
+        <button class="hud-btn" id="dim-btn">Измерение: Мир</button>
+        <button class="hud-btn" id="hand-btn">Рука: ВКЛ</button>
+      </div>
+      <div style="border-top:1px solid #444; padding-top:8px;">
+        <div style="font-size:12px; margin-bottom:4px;">Сохранения (слоты):</div>
+        <div class="grid-3">
+          <button class="hud-btn" onclick="saveSlot(1)">Сохр. 1</button>
+          <button class="hud-btn" onclick="saveSlot(2)">Сохр. 2</button>
+          <button class="hud-btn" onclick="saveSlot(3)">Сохр. 3</button>
+          <button class="hud-btn" onclick="loadSlot(1)">Загр. 1</button>
+          <button class="hud-btn" onclick="loadSlot(2)">Загр. 2</button>
+          <button class="hud-btn" onclick="loadSlot(3)">Загр. 3</button>
+        </div>
+        <div style="display:flex; gap:6px; margin-top:6px;">
+          <button class="hud-btn" style="flex:1;" id="export-btn">Скачать .json</button>
+          <button class="hud-btn" style="flex:1;" id="import-btn">Загрузить .json</button>
+          <input type="file" id="import-file" accept=".json" style="display:none;" />
+        </div>
+      </div>
+      <div style="display:flex; gap:6px;">
+        <button class="hud-btn" style="flex:1; background:#b71c1c;" id="reset-btn">Сброс мира</button>
+        <button class="hud-btn" style="flex:2; background:#2e7d32;" id="resume-btn">Продолжить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Окно таблички -->
+  <div class="modal" id="sign-modal">
+    <div class="modal-box">
+      <h4 style="margin:0;">Текст на табличке</h4>
+      <input type="text" id="sign-input" maxlength="28" placeholder="Введите надпись..." style="padding:8px; font-size:14px;" />
+      <button class="hud-btn" style="background:#2e7d32;" id="sign-save-btn">Готово</button>
+    </div>
+  </div>
+
+  <!-- Окно сундука -->
+  <div class="modal" id="chest-modal">
+    <div class="modal-box">
+      <h4 style="margin:0;">Сундук</h4>
+      <div class="grid-3" id="chest-items"></div>
+      <button class="hud-btn" id="chest-close-btn">Закрыть</button>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+    // Автоподстановка адреса сервера Render / локального хоста
+    const autoWsUrl = (location.protocol === "https:" ? "wss://" : "ws://") + (location.host || "localhost:3000");
+    document.getElementById("server-url-input").value = autoWsUrl;
+
+    let soundOn = true;
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    function playTone(freq, dur = 0.08, type = "sine", vol = 0.12) {
+      if (!soundOn) return;
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(); osc.stop(audioCtx.currentTime + dur);
+    }
+
+    function makePixelTex(baseHex, speckHex, pattern = "noise") {
+      const c = document.createElement("canvas");
+      c.width = 16; c.height = 16;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, 16, 16);
+      ctx.fillStyle = speckHex;
+      for (let y = 0; y < 16; y++) {
+        for (let x = 0; x < 16; x++) {
+          if (pattern === "brick" && (y % 4 === 0 || (x + (Math.floor(y / 4) % 2) * 4) % 8 === 0)) ctx.fillRect(x, y, 1, 1);
+          else if (pattern === "planks" && (y % 4 === 0 || (x === 7 && y % 8 < 4))) ctx.fillRect(x, y, 1, 1);
+          else if (pattern === "noise" && ((x * 7 + y * 13) % 5 === 0)) ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.magFilter = THREE.NearestFilter;
+      tex.minFilter = THREE.NearestFilter;
+      return { tex, dataUrl: c.toDataURL() };
+    }
+
+    const ITEMS = [
+      { id: "grass", name: "Grass", c1: "#4caf50", c2: "#388e3c", pat: "noise" },
+      { id: "dirt", name: "Dirt", c1: "#795548", c2: "#5d4037", pat: "noise" },
+      { id: "cobble", name: "Cobble", c1: "#9e9e9e", c2: "#616161", pat: "brick" },
+      { id: "planks", name: "Planks", c1: "#bc8a5f", c2: "#8b5e34", pat: "planks" },
+      { id: "brick", name: "Brick", c1: "#b71c1c", c2: "#d7ccc8", pat: "brick" },
+      { id: "glass", name: "Glass", c1: "#b3e5fc", c2: "#ffffff", pat: "noise", transparent: true },
+      { id: "torch", name: "Torch", c1: "#ffb300", c2: "#6d4c41", pat: "noise" },
+      { id: "sand", name: "Sand", c1: "#f4e285", c2: "#d9c266", pat: "noise" },
+      { id: "snow", name: "Snow", c1: "#f5f5f5", c2: "#cfd8dc", pat: "noise" },
+      { id: "netherrack", name: "Nether", c1: "#7f1d1d", c2: "#450a0a", pat: "noise" },
+      { id: "glowstone", name: "Glow", c1: "#fde047", c2: "#ca8a04", pat: "brick" },
+      { id: "fence", name: "Fence", c1: "#a47148", c2: "#6f4518", pat: "planks" },
+      { id: "gate", name: "Gate", c1: "#c68b59", c2: "#7f4f24", pat: "planks" },
+      { id: "chair", name: "Chair", c1: "#9c6644", c2: "#7f5539", pat: "planks" },
+      { id: "table", name: "Table", c1: "#b08968", c2: "#7f5539", pat: "planks" },
+      { id: "chest", name: "Chest", c1: "#b5651d", c2: "#3e2723", pat: "brick" },
+      { id: "sign", name: "Sign", c1: "#deb887", c2: "#8b5a2b", pat: "planks" },
+      { id: "farmland", name: "Farm", c1: "#4e342e", c2: "#3e2723", pat: "planks" },
+      { id: "wheat", name: "Wheat", c1: "#fdd835", c2: "#8bc34a", pat: "noise", tool: true },
+      { id: "hoe", name: "Hoe", c1: "#90a4ae", c2: "#5d4037", pat: "noise", tool: true },
+      { id: "lead", name: "Lead", c1: "#d4a373", c2: "#faedcd", pat: "noise", tool: true }
+    ];
+    const texCache = {};
+    ITEMS.forEach(it => { texCache[it.id] = makePixelTex(it.c1, it.c2, it.pat); });
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
+    const renderer = new THREE.WebGLRenderer({ antialias: false });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    document.body.appendChild(renderer.domElement);
+
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.65);
+    scene.add(ambientLight);
+    const sunLight = new THREE.DirectionalLight(0xfff5e0, 0.85);
+    sunLight.position.set(20, 40, 20);
+    scene.add(sunLight);
+
+    let currentDimension = "overworld";
+    let timeOfDay = 0.25;
+    function updateSky(val) {
+      timeOfDay = val;
+      if (currentDimension === "nether") {
+        scene.background = new THREE.Color(0x3b0909);
+        scene.fog = new THREE.Fog(0x3b0909, 12, 45);
+        ambientLight.intensity = 0.75;
+        sunLight.intensity = 0.2;
+        return;
+      }
+      const angle = timeOfDay * Math.PI * 2;
+      const sunY = Math.sin(angle);
+      sunLight.position.set(Math.cos(angle) * 40, sunY * 40, 15);
+      const daylight = Math.max(0.18, (sunY + 1) * 0.5);
+      ambientLight.intensity = daylight * 0.7;
+      sunLight.intensity = Math.max(0, sunY) * 0.9;
+      const skyColor = new THREE.Color().setHSL(0.56, 0.65, Math.max(0.06, daylight * 0.65));
+      scene.background = skyColor;
+      scene.fog = new THREE.Fog(skyColor, 18, 60);
+    }
+
+    const player = { pos: new THREE.Vector3(0, 2.1, 6), velY: 0, yaw: 0, pitch: 0, onGround: false };
+    let creativeMode = false;
+    camera.position.copy(player.pos);
+    scene.add(camera);
+
+    const armGroup = new THREE.Group();
+    camera.add(armGroup);
+    const skinMat = new THREE.MeshLambertMaterial({ color: 0xe0ac69 });
+    const pinkMat = new THREE.MeshLambertMaterial({ color: 0xff69b4 });
+    const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.65), skinMat);
+    leftArm.position.set(-0.42, -0.32, -0.45);
+    armGroup.add(leftArm);
+    const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.65), skinMat);
+    rightArm.position.set(0.42, -0.32, -0.45);
+    armGroup.add(rightArm);
+    const thirdArm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 1.05), pinkMat);
+    thirdArm.position.set(0, -0.44, -0.58);
+    armGroup.add(thirdArm);
+
+    const worldBlocks = new Map();
+    const blockMeshes = [];
+    const portalMeshes = [];
+    let socket = null;
+
+    function keyAt(x, y, z) { return `${x},${y},${z}`; }
+
+    function createSignTexture(text) {
+      const c = document.createElement("canvas");
+      c.width = 128; c.height = 64;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#deb887"; ctx.fillRect(0, 0, 128, 64);
+      ctx.strokeStyle = "#6f4518"; ctx.lineWidth = 6; ctx.strokeRect(0, 0, 128, 64);
+      ctx.fillStyle = "#111"; ctx.font = "bold 16px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText(text || "Ферма", 64, 38);
+      return new THREE.CanvasTexture(c);
+    }
+
+    function buildBlockMesh(id, data = {}) {
+      const mat = new THREE.MeshLambertMaterial({
+        map: texCache[id].tex,
+        transparent: id === "glass",
+        opacity: id === "glass" ? 0.55 : 1
+      });
+      const group = new THREE.Group();
+      if (id === "torch") {
+        const stick = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.65, 0.18), mat);
+        const pt = new THREE.PointLight(0xffaa33, 1.3, 8);
+        pt.position.y = 0.35;
+        group.add(stick, pt);
+      } else if (id === "fence" || id === "gate") {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.0, 0.24), mat);
+        group.add(post);
+        group.userData.rails = new THREE.Group();
+        group.add(group.userData.rails);
+      } else if (id === "chair") {
+        const seat = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.12, 0.7), mat); seat.position.y = -0.1;
+        const back = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.6, 0.12), mat); back.position.set(0, 0.22, -0.29);
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.4, 0.2), mat); leg.position.y = -0.3;
+        group.add(seat, back, leg);
+      } else if (id === "table") {
+        const top = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.14, 0.95), mat); top.position.y = 0.25;
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.75, 0.25), mat); pillar.position.y = -0.12;
+        group.add(top, pillar);
+      } else if (id === "chest") {
+        const box = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.75, 0.85), mat); box.position.y = -0.12;
+        group.add(box);
+      } else if (id === "sign") {
+        const board = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.45, 0.1), new THREE.MeshLambertMaterial({ map: createSignTexture(data.text) }));
+        board.position.y = 0.1;
+        const stand = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.5, 0.12), mat); stand.position.y = -0.25;
+        group.add(board, stand);
+      } else {
+        const cube = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
+        if (id === "glowstone") cube.add(new THREE.PointLight(0xffee58, 1.2, 8));
+        group.add(cube);
+      }
+      return group;
+    }
+
+    function refreshFencesAround(x, y, z) {
+      [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].forEach(([dx, dy, dz]) => {
+        const entry = worldBlocks.get(keyAt(x + dx, y + dy, z + dz));
+        if (!entry || (entry.id !== "fence" && entry.id !== "gate")) return;
+        const rails = entry.mesh.userData.rails;
+        while (rails.children.length) rails.remove(rails.children[0]);
+        if (entry.id === "gate" && entry.data.open) return;
+        const mat = new THREE.MeshLambertMaterial({ map: texCache[entry.id].tex });
+        [[1, 0, 0.25, 0], [-1, 0, -0.25, 0], [0, 1, 0, 0.25], [0, -1, 0, -0.25]].forEach(([nx, nz, ox, oz]) => {
+          if (worldBlocks.get(keyAt(x + dx + nx, y + dy, z + dz + nz))) {
+            const geo = nx !== 0 ? new THREE.BoxGeometry(0.5, 0.14, 0.12) : new THREE.BoxGeometry(0.12, 0.14, 0.5);
+            const r1 = new THREE.Mesh(geo, mat); r1.position.set(ox, 0.25, oz);
+            const r2 = new THREE.Mesh(geo, mat); r2.position.set(ox, -0.05, oz);
+            rails.add(r1, r2);
+          }
+        });
+      });
+    }
+
+    function placeWorldBlock(x, y, z, id, data = {}, sendNet = false) {
+      const k = keyAt(x, y, z);
+      if (worldBlocks.has(k)) removeWorldBlock(x, y, z, false);
+      const mesh = buildBlockMesh(id, data);
+      mesh.position.set(x, y, z);
+      mesh.traverse(c => { if (c.isMesh) c.userData.rootBlock = { x, y, z, id }; });
+      scene.add(mesh);
+      worldBlocks.set(k, { x, y, z, id, data, mesh });
+      blockMeshes.push(mesh);
+      refreshFencesAround(x, y, z);
+      if (sendNet && socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "block_place", x, y, z, id, data }));
+      }
+    }
+
+    function removeWorldBlock(x, y, z, sendNet = false) {
+      const k = keyAt(x, y, z);
+      const entry = worldBlocks.get(k);
+      if (!entry) return;
+      scene.remove(entry.mesh);
+      const idx = blockMeshes.indexOf(entry.mesh);
+      if (idx >= 0) blockMeshes.splice(idx, 1);
+      worldBlocks.delete(k);
+      refreshFencesAround(x, y, z);
+      if (sendNet && socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "block_break", x, y, z }));
+      }
+    }
+
+    // --- Животные ---
+    const animals = [];
+    const ANIMAL_DEFS = [
+      { type: "cow", color: 0x5d4037, size: [0.75, 0.7, 1.15] },
+      { type: "pig", color: 0xf48fb1, size: [0.65, 0.55, 0.95] },
+      { type: "sheep", color: 0xf5f5f5, size: [0.7, 0.65, 1.05] },
+      { type: "chicken", color: 0xffffff, size: [0.4, 0.45, 0.5] },
+      { type: "rabbit", color: 0xd7ccc8, size: [0.35, 0.35, 0.45] },
+      { type: "horse", color: 0x8d6e63, size: [0.85, 0.95, 1.35] },
+      { type: "fox", color: 0xe65100, size: [0.5, 0.45, 0.85], isFox: true }
+    ];
+
+    function spawnAnimal(def, x, z, scale = 1) {
+      const g = new THREE.Group();
+      const bodyMat = new THREE.MeshLambertMaterial({ color: def.color });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(...def.size), bodyMat);
+      body.position.y = def.size[1] * 0.5;
+      g.add(body);
+      const hs = def.size[0] * 0.7;
+      const head = new THREE.Mesh(new THREE.BoxGeometry(hs, hs, hs), bodyMat);
+      head.position.set(0, def.size[1] * 0.82, def.size[2] * 0.55);
+      g.add(head);
+      const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+      const eL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.06), eyeMat);
+      eL.position.set(hs * 0.3, def.size[1] * 0.88, def.size[2] * 0.55 + hs * 0.5);
+      const eR = eL.clone(); eR.position.x = -hs * 0.3;
+      g.add(eL, eR);
+      if (def.isFox) {
+        const earGeo = new THREE.BoxGeometry(0.1, 0.14, 0.08);
+        const ear1 = new THREE.Mesh(earGeo, bodyMat); ear1.position.set(0.12, def.size[1] * 1.15, def.size[2] * 0.52);
+        const ear2 = ear1.clone(); ear2.position.x = -0.12;
+        const tail = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.55), bodyMat);
+        tail.position.set(0, 0.28, -def.size[2] * 0.65);
+        const tip = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.18), new THREE.MeshLambertMaterial({ color: 0xffffff }));
+        tip.position.set(0, 0.28, -def.size[2] * 0.95);
+        g.add(ear1, ear2, tail, tip);
+      }
+      g.scale.setScalar(scale);
+      g.position.set(x, 0.5, z);
+      g.userData = { def, dir: Math.random() * Math.PI * 2, timer: 2, hp: 3, fed: false, leashed: false, turned: false };
+      scene.add(g);
+      animals.push(g);
+    }
+
+    function createPortal() {
+      const pField = new THREE.Mesh(
+        new THREE.BoxGeometry(2, 3, 0.2),
+        new THREE.MeshBasicMaterial({ color: 0x9c27b0, transparent: true, opacity: 0.65 })
+      );
+      pField.position.set(-0.5, 2.5, -5);
+      scene.add(pField);
+      portalMeshes.push(pField);
+    }
+
+    function clearWorld() {
+      Array.from(worldBlocks.values()).forEach(b => scene.remove(b.mesh));
+      worldBlocks.clear();
+      blockMeshes.length = 0;
+      portalMeshes.forEach(p => scene.remove(p));
+      portalMeshes.length = 0;
+      animals.forEach(a => scene.remove(a));
+      animals.length = 0;
+      grabbedAnimal = null;
+      hoveredAnimal = null;
+    }
+
+    function generateDimension(dim) {
+      clearWorld();
+      currentDimension = dim;
+      document.getElementById("dim-btn").textContent = dim === "overworld" ? "Измерение: Мир" : "Измерение: Ад";
+      updateSky(timeOfDay);
+
+      for (let x = -14; x <= 14; x++) {
+        for (let z = -14; z <= 14; z++) {
+          let blockId = "grass";
+          if (dim === "nether") blockId = "netherrack";
+          else if (x > 6) blockId = "sand";
+          else if (x < -6) blockId = "snow";
+          placeWorldBlock(x, 0, z, blockId);
+        }
+      }
+
+      for (let y = 1; y <= 4; y++) {
+        placeWorldBlock(-2, y, -5, "cobble");
+        placeWorldBlock(1, y, -5, "cobble");
+      }
+      placeWorldBlock(-1, 4, -5, "cobble");
+      placeWorldBlock(0, 4, -5, "cobble");
+      createPortal();
+
+      if (dim === "overworld") {
+        for (let x = 3; x <= 7; x++) {
+          for (let z = -5; z <= -1; z++) {
+            for (let y = 1; y <= 3; y++) {
+              const edge = x === 3 || x === 7 || z === -5 || z === -1;
+              if (x === 5 && z === -1 && y <= 2) continue;
+              if ((x === 3 || x === 7) && z === -3 && y === 2) { placeWorldBlock(x, y, z, "glass"); continue; }
+              if (edge || y === 3) placeWorldBlock(x, y, z, "brick");
+            }
+          }
+        }
+        placeWorldBlock(4, 2, -2, "torch");
+        placeWorldBlock(5, 1, -4, "table");
+        placeWorldBlock(4, 1, -4, "chair");
+        placeWorldBlock(6, 1, -3, "chest");
+
+        for (let x = -6; x <= -2; x++) {
+          placeWorldBlock(x, 1, 2, "fence");
+          placeWorldBlock(x, 1, 6, "fence");
+        }
+        for (let z = 3; z <= 5; z++) {
+          placeWorldBlock(-6, 1, z, "fence");
+          placeWorldBlock(-2, 1, z, z === 4 ? "gate" : "fence");
+        }
+        placeWorldBlock(-1, 1, 3, "sign", { text: "Загон" });
+        for (let z = 2; z <= 5; z++) placeWorldBlock(-8, 0, z, "farmland");
+
+        ANIMAL_DEFS.forEach((d, i) => spawnAnimal(d, -4 + (i % 3) * 2.5, -1 + Math.floor(i / 3) * 3));
+      } else {
+        placeWorldBlock(0, 1, 0, "glowstone");
+        placeWorldBlock(3, 1, -2, "glowstone");
+        spawnAnimal(ANIMAL_DEFS[6], 2, 2);
+      }
+    }
+
+    // --- UI Хотбар и Меню ---
+    let selectedIdx = 0;
+    const hotbar = document.getElementById("hotbar");
+    const menuBlocks = document.getElementById("menu-blocks");
+    ITEMS.forEach((it, idx) => {
+      const slot = document.createElement("div");
+      slot.className = "slot" + (idx === 0 ? " active" : "");
+      slot.style.backgroundImage = `url(${texCache[it.id].dataUrl})`;
+      slot.textContent = it.name;
+      slot.onclick = () => selectItem(idx);
+      hotbar.appendChild(slot);
+
+      const btn = document.createElement("button");
+      btn.className = "pick-btn";
+      btn.style.background = it.c1;
+      btn.textContent = it.name;
+      btn.onclick = () => selectItem(idx);
+      menuBlocks.appendChild(btn);
+    });
+    function selectItem(idx) {
+      selectedIdx = idx;
+      document.querySelectorAll(".slot").forEach((el, i) => el.classList.toggle("active", i === idx));
+    }
+
+    // --- Управление ---
+    let moveInput = { x: 0, y: 0 };
+    const keys = {};
+    let hoveredAnimal = null, grabbedAnimal = null, isPetting = false, petTimer = 0;
+
+    function isTyping() {
+      const el = document.activeElement;
+      return el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA");
+    }
+
+    window.addEventListener("keydown", e => {
+      if (isTyping()) return;
+      keys[e.code] = true;
+      if (e.key === "Shift") {
+        if (document.pointerLockElement !== renderer.domElement) renderer.domElement.requestPointerLock?.();
+        else document.exitPointerLock?.();
+      }
+      if (e.code === "KeyE") doGrab();
+      if (e.code === "KeyR") doTurn();
+      if (e.code === "KeyT") isPetting = true;
+      if (e.code === "KeyZ") doBreak();
+      if (e.code === "KeyX") doPlace();
+    });
+    window.addEventListener("keyup", e => {
+      keys[e.code] = false;
+      if (e.code === "KeyT") isPetting = false;
+    });
+    document.addEventListener("mousemove", e => {
+      if (document.pointerLockElement === renderer.domElement) {
+        player.yaw -= e.movementX * 0.003;
+        player.pitch = Math.max(-1.4, Math.min(1.4, player.pitch - e.movementY * 0.003));
+      }
+    });
+
+    const joyZone = document.getElementById("joystick-zone");
+    const joyKnob = document.getElementById("joystick-knob");
+    let joyId = null;
+    joyZone.addEventListener("touchstart", e => { e.preventDefault(); joyId = e.changedTouches[0].identifier; }, { passive: false });
+    joyZone.addEventListener("touchmove", e => {
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        if (t.identifier === joyId) {
+          const r = joyZone.getBoundingClientRect();
+          const dx = t.clientX - (r.left + 57);
+          const dy = t.clientY - (r.top + 57);
+          const d = Math.min(38, Math.hypot(dx, dy));
+          const a = Math.atan2(dy, dx);
+          joyKnob.style.transform = `translate(${Math.cos(a) * d}px, ${Math.sin(a) * d}px)`;
+          moveInput.x = (Math.cos(a) * d) / 38;
+          moveInput.y = (Math.sin(a) * d) / 38;
+        }
+      }
+    }, { passive: false });
+    const endJoy = () => { joyId = null; moveInput = { x: 0, y: 0 }; joyKnob.style.transform = "translate(0,0)"; };
+    joyZone.addEventListener("touchend", endJoy);
+    joyZone.addEventListener("touchcancel", endJoy);
+
+    let lookId = null, lastLook = { x: 0, y: 0 };
+    renderer.domElement.addEventListener("touchstart", e => {
+      const t = e.changedTouches[0];
+      lookId = t.identifier;
+      lastLook = { x: t.clientX, y: t.clientY };
+    });
+    renderer.domElement.addEventListener("touchmove", e => {
+      for (const t of e.changedTouches) {
+        if (t.identifier === lookId) {
+          player.yaw -= (t.clientX - lastLook.x) * 0.005;
+          player.pitch = Math.max(-1.4, Math.min(1.4, player.pitch - (t.clientY - lastLook.y) * 0.005));
+          lastLook = { x: t.clientX, y: t.clientY };
+        }
+      }
+    });
+    renderer.domElement.addEventListener("touchend", () => { lookId = null; });
+
+    // --- Действия ---
+    const hearts = [];
+    const raycaster = new THREE.Raycaster();
+
+    function spawnHeart(pos) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.05), new THREE.MeshBasicMaterial({ color: 0xff1744 }));
+      m.position.copy(pos).add(new THREE.Vector3((Math.random() - 0.5) * 0.5, 0.7, (Math.random() - 0.5) * 0.5));
+      scene.add(m);
+      hearts.push({ m, life: 1.0 });
+    }
+
+    function doGrab() {
+      if (grabbedAnimal) {
+        grabbedAnimal.position.y = 0.5;
+        grabbedAnimal.rotation.set(0, grabbedAnimal.rotation.y, 0);
+        grabbedAnimal.userData.turned = false;
+        grabbedAnimal = null;
+      } else if (hoveredAnimal) {
+        grabbedAnimal = hoveredAnimal;
+        grabbedAnimal.userData.turned = false;
+        playTone(420, 0.08);
+      }
+    }
+    function doTurn() {
+      if (grabbedAnimal) {
+        grabbedAnimal.userData.turned = !grabbedAnimal.userData.turned;
+        playTone(520, 0.08);
+      }
+    }
+    function doBreak() {
+      if (hoveredAnimal) {
+        const target = hoveredAnimal;
+        target.userData.hp--;
+        playTone(180, 0.12, "sawtooth");
+        target.position.addScaledVector(new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw)), 0.6);
+        if (target.userData.hp <= 0) {
+          scene.remove(target);
+          const i = animals.indexOf(target);
+          if (i >= 0) animals.splice(i, 1);
+          if (grabbedAnimal === target) grabbedAnimal = null;
+          hoveredAnimal = null;
+        }
+        return;
+      }
+      raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+      const hits = raycaster.intersectObjects(blockMeshes, true);
+      if (hits.length && hits[0].distance < 6) {
+        const rb = hits[0].object.userData.rootBlock;
+        if (rb && (rb.y > 0 || creativeMode)) {
+          removeWorldBlock(rb.x, rb.y, rb.z, true);
+          playTone(220, 0.07, "square");
+        }
+      }
+    }
+
+    let editingSignCoords = null;
+    function doPlace() {
+      const held = ITEMS[selectedIdx];
+      if (hoveredAnimal) {
+        if (held.id === "wheat") {
+          hoveredAnimal.userData.fed = true;
+          spawnHeart(hoveredAnimal.position);
+          playTone(660, 0.1);
+          const mate = animals.find(a => a !== hoveredAnimal && a.userData.fed && a.userData.def.type === hoveredAnimal.userData.def.type);
+          if (mate) {
+            hoveredAnimal.userData.fed = false; mate.userData.fed = false;
+            spawnAnimal(hoveredAnimal.userData.def, hoveredAnimal.position.x + 0.5, hoveredAnimal.position.z + 0.5, 0.55);
+          }
+          return;
+        }
+        if (held.id === "lead") {
+          hoveredAnimal.userData.leashed = !hoveredAnimal.userData.leashed;
+          playTone(500, 0.08);
+          return;
+        }
+      }
+      raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+      const hits = raycaster.intersectObjects(blockMeshes, true);
+      if (!hits.length || hits[0].distance >= 6) return;
+      const rb = hits[0].object.userData.rootBlock;
+      if (!rb) return;
+      const entry = worldBlocks.get(keyAt(rb.x, rb.y, rb.z));
+
+      if (entry && entry.id === "gate") {
+        entry.data.open = !entry.data.open;
+        refreshFencesAround(rb.x, rb.y, rb.z);
+        playTone(350, 0.08);
+        return;
+      }
+      if (entry && entry.id === "chest") {
+        const box = document.getElementById("chest-items");
+        box.innerHTML = "";
+        ITEMS.slice(0, 12).forEach((it, idx) => {
+          const b = document.createElement("button");
+          b.className = "pick-btn"; b.style.background = it.c1; b.textContent = it.name;
+          b.onclick = () => { selectItem(idx); document.getElementById("chest-modal").classList.remove("open"); };
+          box.appendChild(b);
+        });
+        document.getElementById("chest-modal").classList.add("open");
+        return;
+      }
+      if (entry && entry.id === "sign") {
+        editingSignCoords = { x: rb.x, y: rb.y, z: rb.z };
+        document.getElementById("sign-input").value = entry.data.text || "";
+        document.getElementById("sign-modal").classList.add("open");
+        return;
+      }
+      if (held.id === "hoe" && entry && (entry.id === "grass" || entry.id === "dirt")) {
+        placeWorldBlock(rb.x, rb.y, rb.z, "farmland", {}, true);
+        playTone(300, 0.07);
+        return;
+      }
+      if (held.tool) return;
+      const n = hits[0].face.normal;
+      const nx = Math.round(rb.x + n.x), ny = Math.round(rb.y + n.y), nz = Math.round(rb.z + n.z);
+      placeWorldBlock(nx, ny, nz, held.id, held.id === "sign" ? { text: "Дом" } : {}, true);
+      playTone(440, 0.06);
+    }
+
+    document.getElementById("jump-btn").onclick = () => {
+      if (creativeMode) player.pos.y += 1.2;
+      else if (player.onGround) player.velY = 6.5;
+    };
+    document.getElementById("fly-down-btn").onclick = () => { if (creativeMode) player.pos.y = Math.max(2.1, player.pos.y - 1.2); };
+    document.getElementById("grab-btn").onclick = doGrab;
+    document.getElementById("turn-btn").onclick = doTurn;
+    document.getElementById("break-btn").onclick = doBreak;
+    document.getElementById("place-btn").onclick = doPlace;
+
+    const petBtn = document.getElementById("pet-btn");
+    petBtn.addEventListener("touchstart", e => { e.preventDefault(); isPetting = true; }, { passive: false });
+    petBtn.addEventListener("touchend", () => { isPetting = false; });
+    petBtn.addEventListener("touchcancel", () => { isPetting = false; });
+    petBtn.addEventListener("mousedown", () => { isPetting = true; });
+    petBtn.addEventListener("mouseup", () => { isPetting = false; });
+    petBtn.addEventListener("mouseleave", () => { isPetting = false; });
+
+    document.getElementById("sign-save-btn").onclick = () => {
+      if (editingSignCoords) {
+        const txt = document.getElementById("sign-input").value;
+        placeWorldBlock(editingSignCoords.x, editingSignCoords.y, editingSignCoords.z, "sign", { text: txt }, true);
+      }
+      document.getElementById("sign-modal").classList.remove("open");
+    };
+    document.getElementById("chest-close-btn").onclick = () => document.getElementById("chest-modal").classList.remove("open");
+
+    // --- Пауза и Сохранения ---
+    let paused = false;
+    const pauseMenu = document.getElementById("pause-menu");
+    document.getElementById("pause-btn").onclick = () => { paused = true; pauseMenu.classList.add("open"); };
+    document.getElementById("resume-btn").onclick = () => { paused = false; pauseMenu.classList.remove("open"); };
+    document.getElementById("time-slider").oninput = e => updateSky(e.target.value / 100);
+    document.getElementById("hand-btn").onclick = e => {
+      thirdArm.visible = !thirdArm.visible;
+      e.target.textContent = thirdArm.visible ? "Рука: ВКЛ" : "Рука: ВЫКЛ";
+    };
+    document.getElementById("sound-btn").onclick = e => { soundOn = !soundOn; e.target.textContent = soundOn ? "🔊" : "🔇"; };
+    document.getElementById("creative-btn").onclick = e => {
+      creativeMode = !creativeMode;
+      e.target.textContent = creativeMode ? "Креатив: ВКЛ" : "Креатив: ВЫКЛ";
+      document.getElementById("fly-down-btn").style.display = creativeMode ? "block" : "none";
+    };
+    document.getElementById("dim-btn").onclick = () => generateDimension(currentDimension === "overworld" ? "nether" : "overworld");
+    document.getElementById("reset-btn").onclick = () => { generateDimension("overworld"); paused = false; pauseMenu.classList.remove("open"); };
+    document.getElementById("expand-btn").onclick = () => {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+      else document.exitFullscreen?.().catch(() => {});
+      setTimeout(() => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      }, 150);
+    };
+
+    function serializeWorld() {
+      return JSON.stringify({
+        dim: currentDimension,
+        time: timeOfDay,
+        player: { x: player.pos.x, y: player.pos.y, z: player.pos.z, yaw: player.yaw },
+        blocks: Array.from(worldBlocks.values()).map(b => ({ x: b.x, y: b.y, z: b.z, id: b.id, data: b.data })),
+        animals: animals.map(a => ({ type: a.userData.def.type, x: a.position.x, z: a.position.z, scale: a.scale.x }))
+      });
+    }
+    function deserializeWorld(raw) {
+      let st;
+      try { st = JSON.parse(raw); } catch { return; }
+      clearWorld();
+      currentDimension = st.dim || "overworld";
+      document.getElementById("dim-btn").textContent = currentDimension === "overworld" ? "Измерение: Мир" : "Измерение: Ад";
+      updateSky(st.time ?? 0.25);
+      player.pos.set(st.player.x, st.player.y, st.player.z);
+      player.yaw = st.player.yaw || 0;
+      (st.blocks || []).forEach(b => placeWorldBlock(b.x, b.y, b.z, b.id, b.data || {}));
+      createPortal();
+      (st.animals || []).forEach(a => {
+        const def = ANIMAL_DEFS.find(d => d.type === a.type) || ANIMAL_DEFS[0];
+        spawnAnimal(def, a.x, a.z, a.scale || 1);
+      });
+    }
+    window.saveSlot = n => { localStorage.setItem("voxel_save_" + n, serializeWorld()); playTone(700, 0.1); };
+    window.loadSlot = n => {
+      const raw = localStorage.getItem("voxel_save_" + n);
+      if (raw) { deserializeWorld(raw); playTone(550, 0.1); }
+    };
+    document.getElementById("export-btn").onclick = () => {
+      const blob = new Blob([serializeWorld()], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "voxel_world_save.json";
+      a.click();
+    };
+    document.getElementById("import-btn").onclick = () => document.getElementById("import-file").click();
+    document.getElementById("import-file").onchange = e => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => deserializeWorld(r.result);
+      r.readAsText(f);
+    };
+
+    // --- Онлайн-мультиплеер и ники ---
+    let myId = null;
+    const remotePlayers = new Map();
+
+    function makeNameTag(nick) {
+      const c = document.createElement("canvas");
+      c.width = 256; c.height = 64;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "rgba(0,0,0,0.6)";
+      ctx.fillRect(16, 12, 224, 40);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 24px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(nick, 128, 40);
+      const tex = new THREE.CanvasTexture(c);
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex }));
+      sprite.scale.set(1.8, 0.45, 1);
+      sprite.position.y = 2.15;
+      return sprite;
+    }
+
+    function updateRemoteAvatar(p) {
+      if (p.id === myId) return;
+      let entry = remotePlayers.get(p.id);
+      if (!entry) {
+        const g = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.0, 0.35), new THREE.MeshLambertMaterial({ color: 0x2196f3 }));
+        body.position.y = 0.9;
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), new THREE.MeshLambertMaterial({ color: 0xe0ac69 }));
+        head.position.y = 1.65;
+        const tag = makeNameTag(p.nick);
+        g.add(body, head, tag);
+        scene.add(g);
+        entry = { mesh: g, nick: p.nick, tag };
+        remotePlayers.set(p.id, entry);
+      }
+      if (entry.nick !== p.nick) {
+        entry.mesh.remove(entry.tag);
+        entry.tag = makeNameTag(p.nick);
+        entry.mesh.add(entry.tag);
+        entry.nick = p.nick;
+      }
+      entry.mesh.visible = (p.dim === currentDimension);
+      entry.mesh.position.set(p.x, p.y - 1.6, p.z);
+      entry.mesh.rotation.y = p.yaw;
+    }
+
+    function addChatMessage(nick, text) {
+      const chat = document.getElementById("chat-box");
+      const row = document.createElement("div");
+      const b = document.createElement("b");
+      b.textContent = nick + ": ";
+      row.appendChild(b);
+      row.appendChild(document.createTextNode(text));
+      chat.appendChild(row);
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    function connectToServer(url, nick) {
+      try { socket = new WebSocket(url); } catch { return; }
+      socket.onopen = () => {
+        socket.send(JSON.stringify({ type: "set_nick", nick }));
+        addChatMessage("Система", "Вы подключились к серверу!");
+      };
+      socket.onerror = () => addChatMessage("Система", "Ошибка подключения к серверу");
+      socket.onclose = () => addChatMessage("Система", "Соединение закрыто");
+      socket.onmessage = (event) => {
+        let msg;
+        try { msg = JSON.parse(event.data); } catch { return; }
+        if (msg.type === "init") {
+          myId = msg.id;
+          (msg.players || []).forEach(updateRemoteAvatar);
+          (msg.changes || []).forEach(ch => {
+            if (ch.action === "place") placeWorldBlock(ch.x, ch.y, ch.z, ch.id, ch.data || {}, false);
+            if (ch.action === "break") removeWorldBlock(ch.x, ch.y, ch.z, false);
+          });
+        }
+        if (msg.type === "player_join" || msg.type === "player_update") updateRemoteAvatar(msg.player);
+        if (msg.type === "player_leave") {
+          const rp = remotePlayers.get(msg.id);
+          if (rp) { scene.remove(rp.mesh); remotePlayers.delete(msg.id); }
+        }
+        if (msg.type === "block_place") placeWorldBlock(msg.x, msg.y, msg.z, msg.id, msg.data || {}, false);
+        if (msg.type === "block_break") removeWorldBlock(msg.x, msg.y, msg.z, false);
+        if (msg.type === "chat") addChatMessage(msg.nick, msg.text);
+      };
+    }
+
+    setInterval(() => {
+      if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({
+          type: "move",
+          x: player.pos.x, y: player.pos.y, z: player.pos.z,
+          yaw: player.yaw, dim: currentDimension
+        }));
+      }
+    }, 50);
+
+    document.getElementById("connect-btn").onclick = () => {
+      const nick = document.getElementById("nick-input").value.trim() || "Игрок";
+      const url = document.getElementById("server-url-input").value.trim();
+      document.getElementById("connect-modal").classList.remove("open");
+      connectToServer(url, nick);
+    };
+    document.getElementById("offline-btn").onclick = () => {
+      document.getElementById("connect-modal").classList.remove("open");
+    };
+    document.getElementById("chat-open-btn").onclick = () => {
+      document.getElementById("chat-modal").classList.add("open");
+      document.getElementById("chat-input").focus();
+    };
+    document.getElementById("chat-cancel-btn").onclick = () => document.getElementById("chat-modal").classList.remove("open");
+    document.getElementById("chat-send-btn").onclick = () => {
+      const txt = document.getElementById("chat-input").value.trim();
+      if (txt && socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "chat", text: txt }));
+      } else if (txt) {
+        addChatMessage("Вы", txt);
+      }
+      document.getElementById("chat-input").value = "";
+      document.getElementById("chat-modal").classList.remove("open");
+    };
+
+    // --- Главный цикл ---
+    generateDimension("overworld");
+    let lastTime = performance.now(), portalCooldown = 0;
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      if (paused) return;
+
+      let mx = moveInput.x, mz = moveInput.y;
+      if (keys["KeyW"]) mz -= 1;
+      if (keys["KeyS"]) mz += 1;
+      if (keys["KeyA"]) mx -= 1;
+      if (keys["KeyD"]) mx += 1;
+
+      const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+      const rgt = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+      player.pos.addScaledVector(fwd, -mz * 5.2 * dt);
+      player.pos.addScaledVector(rgt, mx * 5.2 * dt);
+
+      if (creativeMode) {
+        if (keys["Space"]) player.pos.y += 5 * dt;
+        if (keys["KeyC"] || keys["ControlLeft"]) player.pos.y = Math.max(2.1, player.pos.y - 5 * dt);
+        player.velY = 0;
+      } else {
+        if (keys["Space"] && player.onGround) player.velY = 6.5;
+        player.velY -= 16 * dt;
+        player.pos.y += player.velY * dt;
+        if (player.pos.y <= 2.1) { player.pos.y = 2.1; player.velY = 0; player.onGround = true; }
+        else player.onGround = false;
+      }
+
+      if (portalCooldown > 0) portalCooldown -= dt;
+      else if (Math.abs(player.pos.x + 0.5) < 1.1 && Math.abs(player.pos.z + 5) < 0.8) {
+        portalCooldown = 3;
+        playTone(300, 0.25, "triangle");
+        generateDimension(currentDimension === "overworld" ? "nether" : "overworld");
+      }
+
+      if (currentDimension === "overworld") {
+        document.getElementById("biome-label").textContent = player.pos.x > 6 ? "Desert" : player.pos.x < -6 ? "Snow" : "Plains";
+      } else {
+        document.getElementById("biome-label").textContent = "Nether";
+      }
+
+      let rockP = 0, rockR = 0;
+      if (isPetting && (hoveredAnimal || grabbedAnimal)) {
+        petTimer += dt * 10;
+        rockP = Math.sin(petTimer) * 0.08;
+        rockR = Math.cos(petTimer * 0.5) * 0.05;
+        if (Math.random() < 0.25) {
+          spawnHeart((grabbedAnimal || hoveredAnimal).position);
+          playTone(780, 0.05, "sine", 0.06);
+        }
+      }
+
+      camera.position.copy(player.pos);
+      camera.rotation.order = "YXZ";
+      camera.rotation.y = player.yaw;
+      camera.rotation.x = player.pitch + rockP;
+      camera.rotation.z = rockR;
+      camera.updateMatrixWorld(true);
+
+      raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+      hoveredAnimal = null;
+      for (const a of animals) {
+        if (a === grabbedAnimal) continue;
+        const hits = raycaster.intersectObjects(a.children, true);
+        if (hits.length && hits[0].distance < 4.5) { hoveredAnimal = a; break; }
+      }
+
+      const heldWheat = ITEMS[selectedIdx].id === "wheat";
+      for (const a of animals) {
+        if (a === grabbedAnimal) {
+          const handPos = new THREE.Vector3();
+          thirdArm.getWorldPosition(handPos);
+          const look = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+          if (a.userData.turned) {
+            a.position.copy(handPos).addScaledVector(look, 0.35).add(new THREE.Vector3(0, -0.35, 0));
+            a.rotation.set(0, player.yaw + Math.PI, 0);
+          } else {
+            a.position.copy(handPos).addScaledVector(look, 0.25).add(new THREE.Vector3(0, -0.25, 0));
+            a.rotation.set(0, player.yaw, 0);
+          }
+          continue;
+        }
+        if (a === hoveredAnimal) continue;
+
+        if (a.userData.leashed || heldWheat) {
+          const toPlayer = new THREE.Vector3(player.pos.x - a.position.x, 0, player.pos.z - a.position.z);
+          if (toPlayer.length() > 2.2) {
+            toPlayer.normalize();
+            a.position.addScaledVector(toPlayer, 2.2 * dt);
+            a.rotation.y = Math.atan2(toPlayer.x, toPlayer.z);
+          }
+          continue;
+        }
+
+        a.userData.timer -= dt;
+        if (a.userData.timer <= 0) {
+          a.userData.dir = Math.random() * Math.PI * 2;
+          a.userData.timer = 2 + Math.random() * 3;
+        }
+        const nx = a.position.x + Math.sin(a.userData.dir) * 1.1 * dt;
+        const nz = a.position.z + Math.cos(a.userData.dir) * 1.1 * dt;
+        const blockAhead = worldBlocks.get(keyAt(Math.round(nx), 1, Math.round(nz)));
+        if (!blockAhead || (blockAhead.id === "gate" && blockAhead.data.open)) {
+          a.position.x = nx;
+          a.position.z = nz;
+        } else {
+          a.userData.dir += Math.PI * 0.7;
+        }
+        a.rotation.y = a.userData.dir;
+      }
+
+      for (let i = hearts.length - 1; i >= 0; i--) {
+        hearts[i].m.position.y += 1.2 * dt;
+        hearts[i].m.rotation.y += 3 * dt;
+        hearts[i].life -= dt;
+        if (hearts[i].life <= 0) { scene.remove(hearts[i].m); hearts.splice(i, 1); }
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    animate(performance.now());
+  </script>
+</body>
+</html>
