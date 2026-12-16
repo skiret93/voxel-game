@@ -98,6 +98,7 @@ wss.on("connection", (ws) => {
     y: 2.1,
     z: 6,
     yaw: 0,
+    pitch: 0,
     dim: "overworld"
   });
 
@@ -121,20 +122,33 @@ wss.on("connection", (ws) => {
       p.nick = String(msg.nick || `Игрок_${playerId}`).slice(0, 16);
       broadcast({ type: "player_update", player: p });
     }
+
     if (msg.type === "move") {
-      Object.assign(p, { x: msg.x, y: msg.y, z: msg.z, yaw: msg.yaw, dim: msg.dim });
+      Object.assign(p, {
+        x: msg.x,
+        y: msg.y,
+        z: msg.z,
+        yaw: msg.yaw,
+        pitch: msg.pitch ?? 0,
+        dim: msg.dim
+      });
       broadcast({ type: "player_update", player: p }, ws);
     }
+
     if (msg.type === "block_place") {
+      const key = `${msg.x},${msg.y},${msg.z}`;
       const record = { action: "place", x: msg.x, y: msg.y, z: msg.z, id: msg.id, data: msg.data || {} };
-      worldChanges.set(`${msg.x},${msg.y},${msg.z}`, record);
+      worldChanges.set(key, record);
       broadcast({ type: "block_place", ...record }, ws);
     }
+
     if (msg.type === "block_break") {
+      const key = `${msg.x},${msg.y},${msg.z}`;
       const record = { action: "break", x: msg.x, y: msg.y, z: msg.z };
-      worldChanges.set(`${msg.x},${msg.y},${msg.z}`, record);
+      worldChanges.set(key, record);
       broadcast({ type: "block_break", ...record }, ws);
     }
+
     if (msg.type === "chat") {
       const text = String(msg.text || "").trim().slice(0, 100);
       if (text) broadcast({ type: "chat", nick: p.nick, text });
@@ -148,6 +162,7 @@ wss.on("connection", (ws) => {
         broadcast({ type: "animal_patched", id: a.id, patch: msg.patch }, ws);
       }
     }
+
     if (msg.type === "animal_spawn") {
       const id = String(nextAnimalId++);
       const newAnimal = {
@@ -166,11 +181,13 @@ wss.on("connection", (ws) => {
       serverAnimals.set(id, newAnimal);
       broadcast({ type: "animal_added", animal: newAnimal });
     }
+
     if (msg.type === "animal_remove") {
       if (serverAnimals.delete(msg.id)) {
         broadcast({ type: "animal_removed", id: msg.id });
       }
     }
+
     if (msg.type === "animal_pet") {
       broadcast({ type: "animal_petted", x: msg.x, y: msg.y, z: msg.z }, ws);
     }
