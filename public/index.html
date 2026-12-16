@@ -19,7 +19,7 @@
 
     #top-ui {
       position: fixed; top: 10px; left: 10px; right: 10px;
-      display: flex; flex-direction: column; gap: 8px; z-index: 20; pointer-events: none;
+      display: flex; flex-direction: column; gap: 6px; z-index: 20; pointer-events: none;
     }
     .top-row { display: flex; justify-content: space-between; align-items: center; }
     .hud-btn {
@@ -40,6 +40,12 @@
       text-shadow: 1px 1px 1px #000; background-size: cover; image-rendering: pixelated;
     }
     .slot.active { border-color: #ffeb3b; transform: scale(1.07); }
+
+    #pc-hint {
+      align-self: center; background: rgba(0,0,0,0.45); color: rgba(255,255,255,0.85);
+      padding: 4px 10px; border-radius: 6px; font-size: 11px; text-align: center;
+    }
+    @media (pointer: coarse) { #pc-hint { display: none; } }
 
     #joystick-zone {
       position: fixed; bottom: 22px; left: 22px; width: 115px; height: 115px;
@@ -64,7 +70,7 @@
     #fly-down-btn { display: none; background: rgba(30, 110, 180, 0.85); }
 
     #chat-box {
-      position: fixed; left: 12px; bottom: 148px; width: 230px; max-height: 110px;
+      position: fixed; left: 12px; bottom: 148px; width: 240px; max-height: 110px;
       overflow-y: auto; color: #fff; font-size: 12px; text-shadow: 1px 1px 2px #000;
       pointer-events: none; z-index: 20;
     }
@@ -103,6 +109,7 @@
       </div>
     </div>
     <div id="hotbar"></div>
+    <div id="pc-hint">Клик — захватить мышь · WASD — ходить · Пробел — прыжок · Shift — бег · ЛКМ — ломать · ПКМ — ставить · 1-9/колесо — слот · E/R/T — взять/повернуть/гладить · Enter — чат · Esc — пауза</div>
   </div>
 
   <div id="chat-box"></div>
@@ -147,7 +154,7 @@
         <div class="grid-3" id="menu-blocks"></div>
       </div>
       <label style="font-size:12px;">
-        Время суток:
+        Время суток: <span id="time-val">25</span>
         <input type="range" id="time-slider" min="0" max="100" value="25" style="width:100%;" />
       </label>
       <div class="grid-3">
@@ -281,6 +288,8 @@
 
     function updateSky(val) {
       timeOfDay = val;
+      const timeValEl = document.getElementById("time-val");
+      if (timeValEl) timeValEl.textContent = Math.round(val * 100);
       if (currentDimension === "nether") {
         scene.background = new THREE.Color(0x3b0909);
         scene.fog = new THREE.Fog(0x3b0909, 12, 45);
@@ -639,18 +648,66 @@
     });
 
     function selectItem(idx) {
+      if (idx < 0 || idx >= ITEMS.length) return;
       selectedIdx = idx;
-      document.querySelectorAll(".slot").forEach((el, i) => el.classList.toggle("active", i === idx));
+      const slots = document.querySelectorAll(".slot");
+      slots.forEach((el, i) => el.classList.toggle("active", i === idx));
+      if (slots[idx]) slots[idx].scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
     }
 
-    // --- Управление ---
+    // --- Управление (ПК + Телефон) ---
     let moveInput = { x: 0, y: 0 };
     const keys = {};
+    let paused = false;
+
+    function isAnyModalOpen() {
+      return document.querySelector(".modal.open") !== null;
+    }
+
+    renderer.domElement.addEventListener("click", () => {
+      if (!isAnyModalOpen() && document.pointerLockElement !== renderer.domElement) {
+        renderer.domElement.requestPointerLock?.();
+      }
+    });
+
+    window.addEventListener("mousedown", e => {
+      if (document.pointerLockElement !== renderer.domElement || isAnyModalOpen()) return;
+      if (e.button === 0) doBreak();
+      if (e.button === 2) doPlace();
+    });
+    window.addEventListener("contextmenu", e => e.preventDefault());
+
+    window.addEventListener("wheel", e => {
+      if (isAnyModalOpen()) return;
+      const next = (selectedIdx + (e.deltaY > 0 ? 1 : -1) + ITEMS.length) % ITEMS.length;
+      selectItem(next);
+    }, { passive: true });
+
     window.addEventListener("keydown", e => {
       keys[e.code] = true;
-      if (e.key === "Shift") {
-        if (document.pointerLockElement !== renderer.domElement) renderer.domElement.requestPointerLock?.();
-        else document.exitPointerLock?.();
+      if (e.code === "Escape") {
+        if (document.getElementById("chat-modal").classList.contains("open")) {
+          document.getElementById("chat-modal").classList.remove("open");
+          return;
+        }
+        paused = !paused;
+        document.getElementById("pause-menu").classList.toggle("open", paused);
+        if (paused && document.pointerLockElement) document.exitPointerLock?.();
+        return;
+      }
+      if (e.code === "Enter") {
+        if (document.getElementById("chat-modal").classList.contains("open")) {
+          document.getElementById("chat-send-btn").click();
+        } else if (!isAnyModalOpen()) {
+          document.getElementById("chat-open-btn").click();
+          if (document.pointerLockElement) document.exitPointerLock?.();
+        }
+        return;
+      }
+      if (isAnyModalOpen()) return;
+      if (e.code.startsWith("Digit")) {
+        const num = parseInt(e.code.replace("Digit", ""), 10);
+        if (num >= 1 && num <= 9) selectItem(num - 1);
       }
       if (e.code === "KeyE") doGrab();
       if (e.code === "KeyR") doTurn();
@@ -662,8 +719,9 @@
       keys[e.code] = false;
       if (e.code === "KeyT") isPetting = false;
     });
+
     document.addEventListener("mousemove", e => {
-      if (document.pointerLockElement === renderer.domElement) {
+      if (document.pointerLockElement === renderer.domElement && !isAnyModalOpen()) {
         player.yaw -= e.movementX * 0.003;
         player.pitch = Math.max(-1.4, Math.min(1.4, player.pitch - e.movementY * 0.003));
       }
@@ -874,7 +932,6 @@
     document.getElementById("chest-close-btn").onclick = () => document.getElementById("chest-modal").classList.remove("open");
 
     // --- Пауза ---
-    let paused = false;
     const pauseMenu = document.getElementById("pause-menu");
     document.getElementById("pause-btn").onclick = () => { paused = true; pauseMenu.classList.add("open"); };
     document.getElementById("resume-btn").onclick = () => { paused = false; pauseMenu.classList.remove("open"); };
@@ -944,7 +1001,7 @@
       r.readAsText(f);
     };
 
-    // --- Онлайн: аватар с лицом, волосами, ногами, руками и розовой рукой + pitch ---
+    // --- Онлайн ---
     const remotePlayers = new Map();
 
     function makeNameTag(nick) {
@@ -969,41 +1026,22 @@
       let entry = remotePlayers.get(p.id);
       if (!entry) {
         const g = new THREE.Group();
-
-        // Туловище
-        const body = new THREE.Mesh(
-          new THREE.BoxGeometry(0.6, 0.9, 0.35),
-          new THREE.MeshLambertMaterial({ color: 0x2196f3 })
-        );
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.9, 0.35), new THREE.MeshLambertMaterial({ color: 0x2196f3 }));
         body.position.y = 0.95;
-
-        // Ноги
         const legMat = new THREE.MeshLambertMaterial({ color: 0x1a237e });
         const legL = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.55, 0.3), legMat);
         legL.position.set(-0.16, 0.28, 0);
         const legR = legL.clone();
         legR.position.x = 0.16;
-
-        // Голова + лицо (отдельная группа для pitch)
         const headPivot = new THREE.Group();
         headPivot.position.set(0, 1.42, 0);
-
-        const head = new THREE.Mesh(
-          new THREE.BoxGeometry(0.46, 0.46, 0.46),
-          new THREE.MeshLambertMaterial({ color: 0xe0ac69 })
-        );
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.46), new THREE.MeshLambertMaterial({ color: 0xe0ac69 }));
         head.position.y = 0.23;
-
-        const hair = new THREE.Mesh(
-          new THREE.BoxGeometry(0.48, 0.14, 0.48),
-          new THREE.MeshLambertMaterial({ color: 0x3e2723 })
-        );
+        const hair = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.14, 0.48), new THREE.MeshLambertMaterial({ color: 0x3e2723 }));
         hair.position.set(0, 0.42, 0.01);
-
         const whiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
         const pupilMat = new THREE.MeshBasicMaterial({ color: 0x1565c0 });
         const mouthMat = new THREE.MeshBasicMaterial({ color: 0x8d5524 });
-
         [-1, 1].forEach(side => {
           const eyeW = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 0.02), whiteMat);
           eyeW.position.set(side * 0.11, 0.25, 0.235);
@@ -1011,39 +1049,28 @@
           pupil.position.set(side * 0.1, 0.25, 0.238);
           headPivot.add(eyeW, pupil);
         });
-
         const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 0.02), mouthMat);
         mouth.position.set(0, 0.12, 0.235);
         headPivot.add(head, hair, mouth);
-
-        // Обычные руки
         const armMat = new THREE.MeshLambertMaterial({ color: 0xe0ac69 });
         const armL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.65, 0.18), armMat);
         armL.position.set(-0.4, 1.05, 0);
         const armR = armL.clone();
         armR.position.x = 0.4;
-
-        // Розовая третья рука вперёд
-        const pinkThirdArm = new THREE.Mesh(
-          new THREE.BoxGeometry(0.16, 0.16, 0.75),
-          new THREE.MeshLambertMaterial({ color: 0xff69b4 })
-        );
+        const pinkThirdArm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.75), new THREE.MeshLambertMaterial({ color: 0xff69b4 }));
         pinkThirdArm.position.set(0, 0.95, -0.45);
-
         const tag = makeNameTag(p.nick);
         g.add(body, legL, legR, headPivot, armL, armR, pinkThirdArm, tag);
         scene.add(g);
         entry = { mesh: g, headPivot, nick: p.nick, tag };
         remotePlayers.set(p.id, entry);
       }
-
       if (entry.nick !== p.nick) {
         entry.mesh.remove(entry.tag);
         entry.tag = makeNameTag(p.nick);
         entry.mesh.add(entry.tag);
         entry.nick = p.nick;
       }
-
       entry.mesh.visible = (p.dim === currentDimension);
       entry.mesh.position.set(p.x, p.y - 1.6, p.z);
       entry.mesh.rotation.y = p.yaw;
@@ -1159,22 +1186,27 @@
       if (paused) return;
 
       let mx = moveInput.x, mz = moveInput.y;
-      if (keys["KeyW"]) mz -= 1;
-      if (keys["KeyS"]) mz += 1;
-      if (keys["KeyA"]) mx -= 1;
-      if (keys["KeyD"]) mx += 1;
+      if (!isAnyModalOpen()) {
+        if (keys["KeyW"]) mz -= 1;
+        if (keys["KeyS"]) mz += 1;
+        if (keys["KeyA"]) mx -= 1;
+        if (keys["KeyD"]) mx += 1;
+      }
 
+      const speed = (keys["ShiftLeft"] || keys["ShiftRight"]) ? 8.5 : 5.2;
       const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
       const rgt = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
-      player.pos.addScaledVector(fwd, -mz * 5.2 * dt);
-      player.pos.addScaledVector(rgt, mx * 5.2 * dt);
+      player.pos.addScaledVector(fwd, -mz * speed * dt);
+      player.pos.addScaledVector(rgt, mx * speed * dt);
 
       if (creativeMode) {
-        if (keys["Space"]) player.pos.y += 5 * dt;
-        if (keys["KeyC"] || keys["ControlLeft"]) player.pos.y = Math.max(2.1, player.pos.y - 5 * dt);
+        if (!isAnyModalOpen()) {
+          if (keys["Space"]) player.pos.y += 5.5 * dt;
+          if (keys["KeyC"] || keys["ControlLeft"]) player.pos.y = Math.max(2.1, player.pos.y - 5.5 * dt);
+        }
         player.velY = 0;
       } else {
-        if (keys["Space"] && player.onGround) player.velY = 6.5;
+        if (!isAnyModalOpen() && keys["Space"] && player.onGround) player.velY = 6.5;
         player.velY -= 16 * dt;
         player.pos.y += player.velY * dt;
         if (player.pos.y <= 2.1) { player.pos.y = 2.1; player.velY = 0; player.onGround = true; }
